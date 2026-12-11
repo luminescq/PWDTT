@@ -3,9 +3,15 @@
 import {backend} from '../models';
 import {context} from '../models';
 
+export function CancelVkAccountLogin():Promise<void>;
+
+export function CheckSudoersRule():Promise<boolean>;
+
 export function CheckUpdate():Promise<backend.UpdateInfo>;
 
 export function Connect(arg1:backend.ConnectParams):Promise<void>;
+
+export function ConsumeVkAuthNotice():Promise<string>;
 
 export function DeleteProfile(arg1:string):Promise<void>;
 
@@ -23,9 +29,17 @@ export function GetProfile(arg1:string):Promise<backend.ProfileData>;
 
 export function GetVersion():Promise<string>;
 
+export function GetVkAccountStatus():Promise<backend.VkAccountStatus>;
+
+export function GetVkAuthMode():Promise<string>;
+
+export function InstallSudoersRule():Promise<void>;
+
 export function IsRunning():Promise<boolean>;
 
 export function ListProfiles():Promise<Record<string, backend.ProfileData>>;
+
+export function LogoutVkAccount():Promise<void>;
 
 export function SaveProfile(arg1:string,arg2:backend.ProfileData):Promise<void>;
 
@@ -35,6 +49,10 @@ export function SetObfsAccepted(arg1:boolean):Promise<void>;
 
 export function SetObfsMode(arg1:string):Promise<void>;
 
+export function SetVkAuthMode(arg1:string):Promise<void>;
+
 export function Shutdown(arg1:context.Context):Promise<void>;
+
+export function StartVkAccountLogin():Promise<void>;
 
 export function Startup(arg1:context.Context):Promise<void>;

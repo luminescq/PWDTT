@@ -4,6 +4,7 @@ import type { Server } from '../lib/types';
 import { SaveProfile } from '../../wailsjs/go/backend/App';
 import { parseWdttUrl } from '../lib/utils/wdttLink';
 import { toastStore } from '../lib/stores/toastStore';
+import { settingsStore } from '../lib/store';
 import Hash from './Hash';
 
 interface Props {
@@ -22,8 +23,13 @@ export default function AddServer({ onClose, onAdd }: Props) {
   const [hashOpen, setHashOpen] = useState(false);
 
   const filledHashes = hashes.filter(h => h.trim()).length;
-  const powerMax = Math.max(9, filledHashes * 27);
-  const [power, setPower] = useState(9);
+  const [perLink, setPerLink] = useState<number>(settingsStore.get().accountWorkersPerHash || 8);
+  const [linkedWorkers, setLinkedWorkers] = useState(0);
+
+  // VK даёт 10 relay на одну ссылку; всего потоков = «на ссылку» × число хешей.
+  const perLinkValue = Math.min(Math.max(perLink, 1), 10);
+  const totalWorkers = perLinkValue * filledHashes;
+  const savedWorkers = totalWorkers > 0 ? totalWorkers : (linkedWorkers || perLinkValue);
 
   const applyLink = (raw: string) => {
     setLink(raw);
@@ -42,16 +48,12 @@ export default function AddServer({ onClose, onAdd }: Props) {
     if (parsed.hashes.length > 0) {
       const h4: [string,string,string,string] = [parsed.hashes[0]??'', parsed.hashes[1]??'', parsed.hashes[2]??'', parsed.hashes[3]??''];
       setHashes(h4);
-      const filled = h4.filter(x => x.trim()).length;
-      setPower(parsed.workers ?? Math.max(9, filled * 9));
+      setLinkedWorkers(parsed.workers ?? 0);
     }
   };
 
   const handleHashSave = (h: [string, string, string, string]) => {
     setHashes(h);
-    const filled = h.filter(x => x.trim()).length;
-    const newMax = Math.max(9, filled * 27);
-    setPower(p => Math.min(p, newMax) || Math.max(9, filled * 9));
   };
 
   const [saving, setSaving] = useState(false);
@@ -66,12 +68,13 @@ export default function AddServer({ onClose, onAdd }: Props) {
         peer: host,
         password,
         hashes: hashes.filter(h => h.trim()),
-        workers: power,
+        workers: savedWorkers,
         turn: '',
         port: '',
         device_id: '',
         listen: '127.0.0.1:9000',
         turn_tcp: false,
+        account_workers_per_hash: perLinkValue,
       });
     } catch (e) {
       console.warn('SaveProfile failed:', e);
@@ -80,7 +83,7 @@ export default function AddServer({ onClose, onAdd }: Props) {
       return; // профиль в бэкенде — источник истины; без него сервер "потеряет" хеши
     }
 
-    onAdd({ name: name.trim(), host, password, hashes, power });
+    onAdd({ name: name.trim(), host, password, hashes, power: savedWorkers, accountWorkersPerHash: perLinkValue });
     setSaving(false);
     onClose();
   };
@@ -105,6 +108,8 @@ export default function AddServer({ onClose, onAdd }: Props) {
         .as-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); border: 2px solid var(--accent); cursor: pointer; }
         .as-hash-btn { width: 100%; margin-top: 4px; margin-bottom: 10px; padding: 13px; border: 1.5px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font-size: 14px; font-family: 'Geist', sans-serif; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; transition: border-color 0.15s, box-shadow 0.15s; }
         .as-hash-btn:hover { border-color: var(--accent); box-shadow: 0 0 16px var(--accent-dim, rgba(139,92,246,0.2)); }
+        .as-rec { font-size: 11px; color: var(--text-3); margin-top: 8px; }
+        .as-total { font-size: 12px; color: var(--text-3); margin-top: 4px; }
         .as-pw-wrap { position: relative; display: flex; align-items: center; margin-bottom: 10px; }
         .as-pw-toggle { position: absolute; right: 10px; background: none; border: none; cursor: pointer; color: var(--text-4); padding: 0; display: flex; align-items: center; }
       `}</style>
@@ -139,18 +144,22 @@ export default function AddServer({ onClose, onAdd }: Props) {
 
           <div className="as-slider-wrap">
             <div className="as-slider-label">
-              <span>Мощность (всего потоков)</span>
-              <span>{filledHashes === 0 ? 'нет хешей' : power}</span>
+              <span>Потоков на ссылку</span>
+              <span>{perLinkValue}</span>
             </div>
             <input
-              type="range" min={9} max={powerMax} step={9}
-              value={Math.min(power, powerMax)}
+              type="range" min={1} max={10} step={1}
+              value={perLinkValue}
               className="as-slider"
               disabled={filledHashes === 0}
-              style={{ '--v': filledHashes > 0 ? Math.round((Math.min(power, powerMax) - 9) / Math.max(powerMax - 9, 1) * 100) : 0 } as React.CSSProperties}
-              onChange={e => setPower(+e.target.value)}
-              aria-label="Мощность — всего потоков, шаг 9"
+              style={{ '--v': Math.round((perLinkValue - 1) / 9 * 100) } as React.CSSProperties}
+              onChange={e => setPerLink(+e.target.value)}
+              aria-label="Потоков на одну ссылку VK (1–10)"
             />
+            <div className="as-rec">Рекомендуется 4 потока на ссылку</div>
+            <div className="as-total">
+              {filledHashes === 0 ? 'Итого: —' : `Итого: ${totalWorkers}`}
+            </div>
           </div>
 
           <button type="button" className="as-hash-btn" onClick={() => setHashOpen(true)}>

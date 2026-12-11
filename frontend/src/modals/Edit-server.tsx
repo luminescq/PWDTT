@@ -28,14 +28,15 @@ export default function EditServer({ server, onClose, onSave, onDelete }: Props)
   const [hashOpen, setHashOpen] = useState(false);
 
   const filledHashes = hashes.filter(h => h.trim()).length;
-  const powerMax = Math.max(9, filledHashes * 27);
-  const [power, setPower] = useState<number>(server.power ?? Math.max(9, filledHashes * 9));
+  const [perLink, setPerLink] = useState<number>(server.accountWorkersPerHash ?? 8);
+
+  // VK даёт 10 relay на одну ссылку; всего потоков = «на ссылку» × число хешей.
+  const perLinkValue = Math.min(Math.max(perLink, 1), 10);
+  const totalWorkers = perLinkValue * filledHashes;
+  const savedWorkers = totalWorkers > 0 ? totalWorkers : (server.power || perLinkValue);
 
   const handleHashSave = (h: [string, string, string, string]) => {
     setHashes(h);
-    const filled = h.filter(x => x.trim()).length;
-    const newMax = Math.max(9, filled * 27);
-    setPower(p => Math.min(p, newMax) || Math.max(9, filled * 9));
   };
 
   const [saving, setSaving] = useState(false);
@@ -49,7 +50,8 @@ export default function EditServer({ server, onClose, onSave, onDelete }: Props)
       host: `${serverIp.trim()}:${serverPort.trim() || '56000'}`,
       password,
       hashes,
-      power,
+      power: savedWorkers,
+      accountWorkersPerHash: perLinkValue,
     };
     // Сначала сохраняем новый, потом удаляем старый
     try {
@@ -57,9 +59,10 @@ export default function EditServer({ server, onClose, onSave, onDelete }: Props)
         peer: updated.host,
         password: updated.password,
         hashes,
-        workers: power,
+        workers: savedWorkers,
         turn: '', port: '', device_id: '', listen: '',
         turn_tcp: false,
+        account_workers_per_hash: perLinkValue,
       });
     } catch {
       // Не двигаем UI-состояние: иначе localStorage разойдётся с диском,
@@ -103,6 +106,8 @@ export default function EditServer({ server, onClose, onSave, onDelete }: Props)
         .es-slider-label { display: flex; justify-content: space-between; font-size: 14px; color: var(--text); margin-bottom: 8px; }
         .es-slider { width: 100%; -webkit-appearance: none; appearance: none; height: 4px; border-radius: 2px; outline: none; cursor: pointer; background: linear-gradient(to right, var(--accent) calc(var(--v) * 1%), var(--border) calc(var(--v) * 1%)); }
         .es-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); border: 2px solid var(--accent); cursor: pointer; }
+        .es-rec { font-size: 11px; color: var(--text-3); margin-top: 8px; }
+        .es-total { font-size: 12px; color: var(--text-3); margin-top: 4px; }
         .es-pw-wrap { position: relative; display: flex; align-items: center; margin-bottom: 10px; }
         .es-pw-toggle { position: absolute; right: 10px; background: none; border: none; cursor: pointer; color: var(--text-4); padding: 0; display: flex; align-items: center; }
       `}</style>
@@ -128,18 +133,22 @@ export default function EditServer({ server, onClose, onSave, onDelete }: Props)
 
           <div className="es-slider-wrap">
             <div className="es-slider-label">
-              <span>Мощность (всего потоков)</span>
-              <span>{filledHashes === 0 ? 'нет хешей' : power}</span>
+              <span>Потоков на ссылку</span>
+              <span>{perLinkValue}</span>
             </div>
             <input
-              type="range" min={9} max={powerMax} step={9}
-              value={Math.min(power, powerMax)}
+              type="range" min={1} max={10} step={1}
+              value={perLinkValue}
               className="es-slider"
               disabled={filledHashes === 0}
-              style={{ '--v': filledHashes > 0 ? Math.round((Math.min(power, powerMax) - 9) / Math.max(powerMax - 9, 1) * 100) : 0 } as React.CSSProperties}
-              onChange={e => setPower(+e.target.value)}
-              aria-label="Мощность — всего потоков, шаг 9"
+              style={{ '--v': Math.round((perLinkValue - 1) / 9 * 100) } as React.CSSProperties}
+              onChange={e => setPerLink(+e.target.value)}
+              aria-label="Потоков на одну ссылку VK (1–10)"
             />
+            <div className="es-rec">Рекомендуется 4 потока на ссылку</div>
+            <div className="es-total">
+              {filledHashes === 0 ? 'Итого: —' : `Итого: ${totalWorkers}`}
+            </div>
           </div>
 
           <button

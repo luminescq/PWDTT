@@ -5,7 +5,7 @@ import {
   IconFlameFilled, IconShieldFilled, IconLayoutGridFilled, IconCloudFilled, IconBrandSpeedtest,
   IconStarFilled, IconHeartFilled, IconBoltFilled, IconRocket,
   IconCrownFilled, IconDiamondFilled, IconLeafFilled, IconSnowflake,
-  IconServer, IconGlobe, IconLockFilled, IconWifi,
+  IconServer, IconGlobe, IconLockFilled, IconWifi, IconBrandVk, IconLogin2,
 } from '@tabler/icons-react';
 import AddServer from '../modals/Add-server';
 import EditServer from '../modals/Edit-server';
@@ -16,8 +16,12 @@ import { toastStore } from '../lib/stores/toastStore';
 import { logStore } from '../lib/stores/logStore';
 import { wdttLinkStore } from '../lib/utils/wdttLink';
 import { SaveProfile } from '../../wailsjs/go/backend/App';
-import type { Server, TunnelState } from '../lib/types';
-import { Connect as WailsConnect, Disconnect as WailsDisconnect, ListProfiles } from '../../wailsjs/go/backend/App';
+import type { Server, TunnelState, VkAccountStatus } from '../lib/types';
+import {
+  Connect as WailsConnect, Disconnect as WailsDisconnect, ListProfiles,
+  GetVkAccountStatus, StartVkAccountLogin,
+} from '../../wailsjs/go/backend/App';
+import { EventsOn } from '../../wailsjs/runtime/runtime';
 import shapeLight from '../assets/shape-light.png';
 import shapeDark from '../assets/shape-dark.png';
 import powerIcon from '../assets/power-icon.png';
@@ -221,15 +225,16 @@ export default function Connect() {
         const host = p.peer || '';
         if (!host) continue;
         const stored = existing.find(s => s.name === name || s.host === host);
+        const perHash = p.account_workers_per_hash || undefined;
         if (stored) {
-          if (p.workers && stored.power !== p.workers) {
-            serverStore.update({ ...stored, power: p.workers });
+          if ((p.workers && stored.power !== p.workers) || (perHash && stored.accountWorkersPerHash !== perHash)) {
+            serverStore.update({ ...stored, power: p.workers || stored.power, accountWorkersPerHash: perHash ?? stored.accountWorkersPerHash });
             changed = true;
           }
           continue;
         }
         const h4: [string,string,string,string] = [p.hashes?.[0]??'', p.hashes?.[1]??'', p.hashes?.[2]??'', p.hashes?.[3]??''];
-        serverStore.add({ name, host, password: p.password ?? '', hashes: h4, power: p.workers });
+        serverStore.add({ name, host, password: p.password ?? '', hashes: h4, power: p.workers, accountWorkersPerHash: perHash });
         changed = true;
       }
       if (changed) {
@@ -246,6 +251,32 @@ export default function Connect() {
   useEffect(() => tunnelStore.subscribe(setTunnelState), []);
   const [theme, setTheme] = useState(() => themeStore.get());
   useEffect(() => themeStore.subscribe(setTheme), []);
+
+  // Состояние аккаунта ВК: без входа в режиме account подключение невозможно.
+  const [vkStatus, setVkStatus] = useState<VkAccountStatus | null>(null);
+  const [vkBusy, setVkBusy] = useState(false);
+  useEffect(() => {
+    const refresh = () => {
+      GetVkAccountStatus()
+        .then(s => setVkStatus({ ...s, mode: s.mode as VkAccountStatus['mode'] }))
+        .catch(() => {});
+    };
+    refresh();
+    const off = EventsOn('vk_auth_state', refresh);
+    return () => off();
+  }, []);
+
+  const handleVkLogin = async () => {
+    if (vkBusy) return;
+    setVkBusy(true);
+    try {
+      await StartVkAccountLogin();
+    } catch (e: unknown) {
+      setVkBusy(false);
+      const msg = e instanceof Error ? e.message : String(e);
+      toastStore.show(msg, 5000);
+    }
+  };
 
   const selectedRef = useRef(selected);
   const tunnelStateRef = useRef(tunnelState);
@@ -287,12 +318,14 @@ export default function Connect() {
         while (existingNames.includes(`${autoName} ${counter}`)) counter++;
         const name = `${autoName} ${counter}`;
 
+        const defaultPerHash = settingsStore.get().accountWorkersPerHash;
         await SaveProfile(name, {
           peer: consumed.host,
           password: consumed.password,
           hashes: h4 as unknown as string[],
           workers: consumed.workers,
           turn: '', port: consumed.port || '', device_id: '', listen: '', turn_tcp: false,
+          account_workers_per_hash: defaultPerHash,
         });
         const s = serverStore.add({
           name,
@@ -300,6 +333,7 @@ export default function Connect() {
           password: consumed.password,
           hashes: padded,
           power: consumed.workers,
+          accountWorkersPerHash: defaultPerHash,
         });
         setServers(serverStore.getAll());
         setSelected({ ...s });
@@ -329,10 +363,24 @@ export default function Connect() {
       connectingRef.current = false;
       return;
     }
+    const vkMode = settingsStore.get().vkAuthMode;
+    if (vkMode !== 'account') {
+      // VK отключил анонимные входы в звонки (error_code=9005) — предупреждаем
+      // заранее, ядро при этом всё равно быстро завершит попытку с ошибкой.
+      toastStore.show('Анонимный режим: VK отключил анонимные звонки — используйте «Аккаунт ВК»', 4000);
+    }
+    if (vkMode === 'account' && vkStatus && !vkStatus.authorized) {
+      toastStore.show('Войдите в аккаунт ВК — нажмите «Войти в аккаунт ВК»', 5000);
+      connectingRef.current = false;
+      return;
+    }
     tunnelStore.set('connecting');
     logStore.clear();
     try {
-      const workers = cur.power || Math.max(9, hashes.length * 9);
+      const perLink = cur.accountWorkersPerHash ?? settingsStore.get().accountWorkersPerHash ?? 8;
+      const workers = vkMode === 'account'
+        ? Math.max(1, perLink * hashes.length)
+        : (cur.power || Math.max(9, hashes.length * 9));
       await WailsConnect({
         peerAddr: cur.host,
         password: cur.password,
@@ -342,6 +390,12 @@ export default function Connect() {
         captchaMode: 'auto',
         obfsMode: settingsStore.get().obfsMode || 'audio',
         turnTcp: settingsStore.get().turnTcp || false,
+        vkAuthMode: vkMode,
+        accountWorkersPerHash: cur.accountWorkersPerHash ?? settingsStore.get().accountWorkersPerHash,
+        inboundMode: settingsStore.get().inboundMode,
+        socksListen: settingsStore.get().socksListen,
+        socksUser: settingsStore.get().socksUser,
+        socksPass: settingsStore.get().socksPass,
       });
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -425,6 +479,19 @@ export default function Connect() {
         <button type="button" className="btn-add" onClick={() => setAddServerOpen(true)} aria-label="Добавить сервер">
           <IconPlus stroke={2} size={22} />
         </button>
+
+        {vkStatus?.mode === 'account' && !vkStatus.authorized && (
+          <button
+            type="button"
+            className="vk-login-btn"
+            onClick={handleVkLogin}
+            disabled={vkBusy}
+            title="Войти в аккаунт ВКонтакте, чтобы получать TURN-креды"
+          >
+            {vkBusy ? <IconLogin2 size={16} stroke={2} /> : <IconBrandVk size={16} stroke={2} />}
+            <span>{vkBusy ? 'Открываем вход…' : 'Войти в аккаунт ВК'}</span>
+          </button>
+        )}
 
         <PowerButton
           theme={theme}

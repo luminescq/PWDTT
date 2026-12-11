@@ -32,3 +32,6 @@
 .icon-picker-btn:hover { background: var(--bg-3); border-color: var(--border); }
 .icon-picker-btn--active { background: var(--bg-3); border-color: var(--accent); }
 .icon-picker-backdrop { position: fixed; inset: 0; z-index: 199; background: none; border: none; padding: 0; margin: 0; cursor: default; }
+.vk-login-btn { position: absolute; top: 16px; left: 20px; display: flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; font-family: 'Geist', sans-serif; font-weight: 600; cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s; }
+.vk-login-btn:hover { border-color: var(--accent); box-shadow: 0 0 14px var(--accent-dim, rgba(139,92,246,0.2)); }
+.vk-login-btn:disabled { opacity: 0.6; cursor: default; }

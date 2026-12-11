@@ -8,7 +8,16 @@
   padding: 8px 18px;
   border-radius: 8px;
   font-size: 13px;
-  white-space: nowrap;
+  /* Длинные ошибки не должны вылезать за края окна: переносим строки
+     и ограничиваем ширину тоста шириной окна. */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-align: center;
+  line-height: 1.45;
+  width: max-content;
+  max-width: min(560px, calc(100vw - 32px));
+  box-sizing: border-box;
   z-index: 9999;
   pointer-events: none;
   animation: toast-in 0.2s ease;

@@ -1,5 +1,8 @@
-.st-overlay { position: fixed; inset: 0; background: var(--overlay-bg); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 100; animation: overlay-in 0.3s ease-out; }
-.st-modal { background: var(--surface); border-radius: 14px; padding: 20px; width: 380px; max-width: 95vw; box-shadow: var(--shadow); animation: modal-in 0.3s ease-out; border: 1px solid var(--border); }
+.st-overlay { position: fixed; inset: 0; background: var(--overlay-bg); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 12px; z-index: 100; animation: overlay-in 0.3s ease-out; }
+.st-modal { background: var(--surface); border-radius: 14px; padding: 20px; width: 380px; max-width: 95vw; max-height: calc(100vh - 24px); overflow-y: auto; overscroll-behavior: contain; box-shadow: var(--shadow); animation: modal-in 0.3s ease-out; border: 1px solid var(--border); scrollbar-width: thin; }
+.st-modal::-webkit-scrollbar { width: 8px; }
+.st-modal::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+.st-modal::-webkit-scrollbar-track { background: transparent; }
 .st-header { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; color: var(--text); }
 .st-title { font-size: 16px; font-weight: 600; flex: 1; color: var(--text); }
 .st-close { background: none; border: none; cursor: pointer; font-size: 18px; color: var(--text); line-height: 1; padding: 0; }
@@ -38,3 +41,24 @@
 .st-obfs-btn--cancel:hover { border-color: var(--text-3); }
 .st-obfs-btn--accept { background: var(--accent); color: var(--accent-fg); border: none; }
 .st-obfs-btn--accept:hover { opacity: 0.9; }
+
+/* VK account */
+.st-vk-label { display: inline-flex; align-items: center; gap: 6px; }
+.st-vk-account { display: flex; align-items: center; gap: 8px; min-width: 0; justify-content: flex-end; }
+.st-vk-name { font-size: 12px; font-weight: 600; color: var(--accent); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-vk-btn { padding: 5px 12px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 12px; font-family: 'Geist', sans-serif; font-weight: 600; cursor: pointer; transition: border-color 0.15s, opacity 0.15s, box-shadow 0.15s; white-space: nowrap; }
+.st-vk-btn:hover { border-color: var(--accent); }
+.st-vk-btn:disabled { opacity: 0.55; cursor: default; }
+.st-vk-btn--primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.st-vk-btn--primary:hover { opacity: 0.9; box-shadow: 0 0 14px var(--accent-dim, rgba(139,92,246,0.25)); }
+.st-vk-hint { font-size: 11px; line-height: 1.45; color: var(--text-3); padding: 8px 0 2px; }
+.st-vk-hint--warn { color: #f59e0b; }
+
+/* VK account workers-per-hash */
+.st-vk-workers { display: flex; align-items: center; gap: 10px; }
+.st-vk-workers input[type='range'] { width: 120px; accent-color: var(--accent); cursor: pointer; }
+.st-vk-workers-val { min-width: 16px; text-align: right; font-size: 12px; font-weight: 700; color: var(--accent); }
+
+/* Inbound / SOCKS5 */
+.st-input { width: 150px; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 12px; font-family: 'Geist', sans-serif; font-weight: 600; text-align: right; outline: none; }
+.st-input:focus { border-color: var(--accent); }

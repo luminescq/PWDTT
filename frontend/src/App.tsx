@@ -5,13 +5,14 @@ import Connect from './pages/Connect';
 import Logs from './pages/Logs';
 import Toast from './components/Toast';
 import UpdateModal from './modals/UpdateModal';
+import SudoersSetup from './modals/SudoersSetup';
 import { wdttLinkStore, parseWdttUrl } from './lib/utils/wdttLink';
 import { toastStore } from './lib/stores/toastStore';
 import { logStore } from './lib/stores/logStore';
 import { tunnelStore } from './lib/stores/tunnelStore';
 import type { LogLevel } from './lib/stores/logStore';
 import { EventsOn } from '../wailsjs/runtime/runtime';
-import { CheckUpdate } from '../wailsjs/go/backend/App';
+import { CheckUpdate, ConsumeVkAuthNotice } from '../wailsjs/go/backend/App';
 
 function useWdttPaste() {
   useEffect(() => {
@@ -32,6 +33,15 @@ function useWdttPaste() {
   }, []);
 }
 
+// Сообщение о результате входа в аккаунт ВК приходит после перезагрузки окна.
+function useVkAuthNotice() {
+  useEffect(() => {
+    ConsumeVkAuthNotice().then(notice => {
+      if (notice) toastStore.show(notice, 6000);
+    }).catch(() => {});
+  }, []);
+}
+
 function useWailsEvents() {
   useEffect(() => {
     const offs = [
@@ -41,7 +51,8 @@ function useWailsEvents() {
       EventsOn('error', (msg: unknown) => {
         const s = String(msg ?? '');
         logStore.push('ERROR', s);
-        toastStore.show(s, 5000);
+        // Длинные ошибки (например, про анонимный режим VK) читаются дольше.
+        toastStore.show(s, s.length > 140 ? 9000 : 5000);
       }),
       EventsOn('state_changed', (status: unknown) => {
         const s = String(status ?? '');
@@ -83,8 +94,16 @@ function useUpdateChecker() {
 
 export default function App() {
   useWailsEvents();
+  useVkAuthNotice();
   useWdttPaste();
   const { updateInfo, closeUpdate } = useUpdateChecker();
+  const [sudoersOpen, setSudoersOpen] = useState(false);
+
+  // В TUN-режиме без sudoers-правила бэкенд предлагает установить права.
+  useEffect(() => {
+    const off = EventsOn('sudoers_required', () => setSudoersOpen(true));
+    return () => off();
+  }, []);
 
   return (
     <BrowserRouter>
@@ -95,6 +114,7 @@ export default function App() {
         </Route>
       </Routes>
       <Toast />
+      {sudoersOpen && <SudoersSetup onClose={() => setSudoersOpen(false)} />}
       {updateInfo && (
         <UpdateModal
           version={updateInfo.version}
