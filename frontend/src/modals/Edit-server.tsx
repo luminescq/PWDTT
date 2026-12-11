@@ -28,7 +28,7 @@ export default function EditServer({ server, onClose, onSave, onDelete }: Props)
   const [hashOpen, setHashOpen] = useState(false);
 
   const filledHashes = hashes.filter(h => h.trim()).length;
-  const [perLink, setPerLink] = useState<number>(server.accountWorkersPerHash ?? 8);
+  const [perLink, setPerLink] = useState<number>(server.accountWorkersPerHash ?? 4);
 
   // VK даёт 10 relay на одну ссылку; всего потоков = «на ссылку» × число хешей.
   const perLinkValue = Math.min(Math.max(perLink, 1), 10);

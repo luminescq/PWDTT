@@ -25,16 +25,16 @@ func TestAccountWorkerPlan(t *testing.T) {
 		requested, perHash, hashes int
 		wantTotal, wantGroupSize   int
 	}{
-		{"по умолчанию 8 на 5 ссылок", 40, 8, 5, 40, 8},
+		{"8 на 5 ссылок", 40, 8, 5, 40, 8},
 		{"просят больше квоты", 162, 8, 5, 40, 8},
 		{"максимум 10 на ссылку", 60, 10, 6, 60, 10},
 		{"больше 10 на ссылку не даём", 100, 15, 3, 30, 10},
-		{"старый профиль без поля", 4, 0, 2, 4, 8},
+		{"старый профиль без поля", 4, 0, 2, 4, accountDefaultWorkersPerHash},
 		{"одна ссылка", 50, 8, 1, 8, 8},
 		{"меньше одной ссылки", 3, 3, 1, 3, 3},
 		{"ноль потоков", 0, 8, 3, 1, 8},
 		{"нет хешей", 20, 8, 0, 8, 8},
-		{"отрицательное на ссылку", 9, -1, 2, 9, 8},
+		{"отрицательное на ссылку", 9, -1, 2, 8, accountDefaultWorkersPerHash},
 	}
 	for _, c := range cases {
 		total, groupSize := accountWorkerPlan(c.requested, c.perHash, c.hashes)
@@ -61,15 +61,15 @@ func TestCoreWorkerPlan(t *testing.T) {
 		t.Errorf("vkcalls plan = (%d, %d), want (9, %d)", total, groupSize, workersPerGroup)
 	}
 
-	// Режим аккаунта: 4 ссылки, по 8 потоков, запрошено 24 → 3 группы по 8.
+	// Режим аккаунта: 4 ссылки, по 4 потока (дефолт), запрошено 24 → 4 группы по 4.
 	c = New(Config{Workers: 24, VkAuthMode: "account", Hashes: []string{"a", "b", "c", "d"}})
-	if total, groupSize := c.workerPlan(); total != 24 || groupSize != 8 {
-		t.Errorf("account plan = (%d, %d), want (24, 8)", total, groupSize)
+	if total, groupSize := c.workerPlan(); total != 16 || groupSize != accountDefaultWorkersPerHash {
+		t.Errorf("account plan = (%d, %d), want (16, %d)", total, groupSize, accountDefaultWorkersPerHash)
 	}
 
 	// Хешей меньше, чем групп: итог урезается до квоты ссылок.
 	c = New(Config{Workers: 90, VkAuthMode: "account", Hashes: []string{"a"}})
-	if total, groupSize := c.workerPlan(); total != 8 || groupSize != 8 {
-		t.Errorf("account 1 hash plan = (%d, %d), want (8, 8)", total, groupSize)
+	if total, groupSize := c.workerPlan(); total != accountDefaultWorkersPerHash || groupSize != accountDefaultWorkersPerHash {
+		t.Errorf("account 1 hash plan = (%d, %d), want (%d, %d)", total, groupSize, accountDefaultWorkersPerHash, accountDefaultWorkersPerHash)
 	}
 }

@@ -13,9 +13,9 @@ package core
 // ═══════════════════════════════════════════════════
 
 const (
-	// accountDefaultWorkersPerHash — по умолчанию 8: 2 relay запаса, пока
-	// VK не отпустил соединения, брошенные при смене сети / переподключении.
-	accountDefaultWorkersPerHash = 8
+	// accountDefaultWorkersPerHash — рекомендуемое значение (4): рабочий
+	// компромисс между стабильностью и расходом relay на ссылку.
+	accountDefaultWorkersPerHash = 4
 	// accountMaxWorkersPerHash — квота VK: 10 relay на ссылку.
 	accountMaxWorkersPerHash = 10
 )

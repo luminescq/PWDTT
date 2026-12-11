@@ -377,7 +377,7 @@ export default function Connect() {
     tunnelStore.set('connecting');
     logStore.clear();
     try {
-      const perLink = cur.accountWorkersPerHash ?? settingsStore.get().accountWorkersPerHash ?? 8;
+      const perLink = cur.accountWorkersPerHash ?? settingsStore.get().accountWorkersPerHash ?? 4;
       const workers = vkMode === 'account'
         ? Math.max(1, perLink * hashes.length)
         : (cur.power || Math.max(9, hashes.length * 9));

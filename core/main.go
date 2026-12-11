@@ -66,7 +66,7 @@ type Config struct {
 	Fingerprint string   // chrome/android/ios/safari/firefox
 	TurnTCP     bool     // использовать TCP транспорт
 	// AccountWorkersPerHash — сколько потоков вешать на одну ссылку в режиме
-	// аккаунта VK (1..10, 0 = по умолчанию 8). У VK квота 10 relay на ссылку.
+	// аккаунта VK (1..10, 0 = по умолчанию 4). У VK квота 10 relay на ссылку.
 	AccountWorkersPerHash int
 
 	// VkAuthMode — способ получения TURN-кредов:
@@ -253,7 +253,7 @@ func (c *Core) start() error {
 	}
 
 	// Нормализация воркеров. В режиме аккаунта VK группа = одна ссылка и
-	// квота VK ограничивает потоки на ссылку (по умолчанию 8, максимум 10).
+	// квота VK ограничивает потоки на ссылку (по умолчанию 4, максимум 10).
 	n, groupSize := c.workerPlan()
 	requestedWorkers := c.cfg.Workers
 	if requestedWorkers <= 0 {

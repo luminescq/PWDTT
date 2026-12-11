@@ -13,7 +13,7 @@ type ConnectParams struct {
 	TurnTCP     bool     `json:"turnTcp,omitempty"`     // использовать TCP транспорт
 	VkAuthMode  string   `json:"vkAuthMode,omitempty"`  // account/vkcalls/legacy
 	// AccountWorkersPerHash — потоков на одну ссылку в режиме аккаунта VK
-	// (1..10; 0 = значение по умолчанию 8). У VK квота 10 relay на ссылку.
+	// (1..10; 0 = значение по умолчанию 4). У VK квота 10 relay на ссылку.
 	AccountWorkersPerHash int `json:"accountWorkersPerHash,omitempty"`
 	// InboundMode — что поднимать локально: "wg" (системный WireGuard, root)
 	// или "socks" (локальный SOCKS5 + userspace WireGuard, без root).
@@ -37,7 +37,7 @@ type ProfileData struct {
 	DeviceID string   `json:"device_id"`         // уникальный ID устройства
 	TurnTCP  bool     `json:"turn_tcp"`          // использовать TCP транспорт
 	// AccountWorkersPerHash — потоков на одну ссылку в режиме аккаунта ВК
-	// (1..10; 0 = значение по умолчанию 8).
+	// (1..10; 0 = значение по умолчанию 4).
 	AccountWorkersPerHash int `json:"account_workers_per_hash,omitempty"`
 }
 

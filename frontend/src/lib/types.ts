@@ -8,7 +8,7 @@ export interface Server {
   icon?: string;
   hashes?: [string, string, string, string];
   power?: number;
-  /** Потоков на одну ссылку в режиме аккаунта ВК (1..10, по умолчанию 8). */
+  /** Потоков на одну ссылку в режиме аккаунта ВК (1..10, по умолчанию 4). */
   accountWorkersPerHash?: number;
 }
 
@@ -43,7 +43,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   obfsAccepted: false,
   turnTcp: false,
   vkAuthMode: 'account',
-  accountWorkersPerHash: 8,
+  accountWorkersPerHash: 4,
   inboundMode: 'wg',
   socksListen: '127.0.0.1:1080',
   socksUser: '',

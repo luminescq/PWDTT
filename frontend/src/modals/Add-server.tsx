@@ -23,7 +23,7 @@ export default function AddServer({ onClose, onAdd }: Props) {
   const [hashOpen, setHashOpen] = useState(false);
 
   const filledHashes = hashes.filter(h => h.trim()).length;
-  const [perLink, setPerLink] = useState<number>(settingsStore.get().accountWorkersPerHash || 8);
+  const [perLink, setPerLink] = useState<number>(settingsStore.get().accountWorkersPerHash || 4);
   const [linkedWorkers, setLinkedWorkers] = useState(0);
 
   // VK даёт 10 relay на одну ссылку; всего потоков = «на ссылку» × число хешей.
