@@ -339,6 +339,13 @@ func fetchVkCredsSerialized(ctx context.Context, link string, streamID int) (str
 	defer vkRequestMu.Unlock()
 
 	minInterval := 3*time.Second + time.Duration(rand.Intn(3000))*time.Millisecond
+	if getVKAuthMode() == "account" {
+		// В режиме аккаунта один запрос кредов — это связка из трёх API-вызовов
+		// (getCallToken → auth.anonymLogin → joinConversationByLink). Держим
+		// паузу как в qWDTT/FOCSQ: 0.6–1.0 с, иначе старт на нескольких хешах
+		// растягивается на десятки секунд.
+		minInterval = 600*time.Millisecond + time.Duration(rand.Intn(400))*time.Millisecond
+	}
 	elapsed := time.Since(globalLastVkFetchTime)
 
 	if !globalLastVkFetchTime.IsZero() && elapsed < minInterval {
@@ -367,6 +374,14 @@ func shouldRetryVKCallsOutdatedToken(err error) bool {
 }
 
 func fetchVkCreds(ctx context.Context, link string, streamID int) (string, string, []string, error) {
+	// Режим «Через аккаунт ВК»: VK отключил анонимные входы в звонки
+	// (декабрь 2026), поэтому креды берутся от имени аккаунта пользователя.
+	// Фолбэк на анонимные пути намеренно не делаем: они гарантированно
+	// возвращают ошибку и только маскируют реальную причину.
+	if getVKAuthMode() == "account" {
+		return getVKCredsViaAccountPath(ctx, link, streamID)
+	}
+
 	if time.Now().Unix() < globalCaptchaLockout.Load() {
 		return "", "", nil, fmt.Errorf("CAPTCHA_WAIT_REQUIRED: global lockout active")
 	}

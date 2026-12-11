@@ -139,6 +139,23 @@ func WorkerGroup(
 			break
 		} else {
 			log.Printf("[ГРУППА #%d] Ошибка кредов (попытка %d): %v", groupID, attempt, err)
+			// Неисправимые ретраями ошибки (звонок завершён/ссылка неверна,
+			// VK отключил анонимные звонки, нужен вход в аккаунт) — сразу
+			// останавливаемся с понятным сообщением, а не крутим попытки вечно.
+			if isVkFatalCredsError(err) {
+				msg := fatalCredsUserMessage(err)
+				log.Printf("[ГРУППА #%d] %s — прекращаю попытки", groupID, msg)
+				if ac := getActiveCore(); ac != nil {
+					ac.emitAuthFatal(msg)
+					// Первая группа несёт конфиг: без неё сессию не поднять,
+					// не ждём остальные группы — закрываем ядро сразу.
+					if groupID == 1 {
+						ac.Stop()
+					}
+				}
+				signalSpawnOnce()
+				return
+			}
 		}
 		select {
 		case <-time.After(5 * time.Second):
@@ -377,6 +394,16 @@ func WorkerGroup(
 								log.Printf("[ВОРКЕР #%d] Креды обновлены", wid)
 							} else {
 								log.Printf("[ВОРКЕР #%d] Не удалось обновить креды: %v", wid, err)
+								if isVkFatalCredsError(err) {
+									refreshMu.Unlock()
+									if ac := getActiveCore(); ac != nil {
+										ac.emitAuthFatal(fatalCredsUserMessage(err))
+										if groupID == 1 {
+											ac.Stop()
+										}
+									}
+									return
+								}
 							}
 						}
 						refreshMu.Unlock()

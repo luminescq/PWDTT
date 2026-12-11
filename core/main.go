@@ -38,8 +38,8 @@ type Event struct {
 	Message string
 
 	// event
-	Name   string   // "wg_config", "captcha_required", "ready"
-	Data   string   // JSON строка
+	Name    string   // "wg_config", "captcha_required", "ready"
+	Data    string   // JSON строка
 	TurnIPs []string // IP-адреса TURN-серверов (для exclude routes)
 
 	// stats
@@ -65,6 +65,18 @@ type Config struct {
 	ObfsMode    string   // audio/video
 	Fingerprint string   // chrome/android/ios/safari/firefox
 	TurnTCP     bool     // использовать TCP транспорт
+	// AccountWorkersPerHash — сколько потоков вешать на одну ссылку в режиме
+	// аккаунта VK (1..10, 0 = по умолчанию 8). У VK квота 10 relay на ссылку.
+	AccountWorkersPerHash int
+
+	// VkAuthMode — способ получения TURN-кредов:
+	//   "account" — через аккаунт ВК (access token, режим по умолчанию);
+	//   "vkcalls" — анонимный вход VK Calls (VK отключил его в декабре 2026);
+	//   "legacy"  — старый анонимный getAnonymousToken.
+	VkAuthMode string
+	// VkAccessToken — access_token аккаунта VK для режима "account".
+	// Наружу не логируется.
+	VkAccessToken string
 }
 
 // ═══════════════════════════════════════════════════
@@ -79,11 +91,21 @@ type Core struct {
 	CaptchaResultChan chan string
 	captchaMode       atomic.Value
 	vkAuthMode        atomic.Value
+	vkAccessToken     atomic.Value
 	events            chan Event
-	allocateGate *allocationGate
-	startOnce    sync.Once // guard от двойного Start()
-	startErr     atomic.Value // *startFailure — ошибка первого Start(), если он провалился
-	once         sync.Once // guard от двойного Stop()
+	allocateGate      *allocationGate
+	authFatalOnce     sync.Once    // одно уведомление о фатальной ошибке авторизации на сессию
+	startOnce         sync.Once    // guard от двойного Start()
+	startErr          atomic.Value // *startFailure — ошибка первого Start(), если он провалился
+	once              sync.Once    // guard от двойного Stop()
+}
+
+// emitAuthFatal сообщает в Bridge/UI о фатальной ошибке VK-авторизации
+// (нужен вход в аккаунт) — один раз на сессию, а не от каждой группы воркеров.
+func (c *Core) emitAuthFatal(msg string) {
+	c.authFatalOnce.Do(func() {
+		c.emitError("VK_AUTH_REQUIRED", msg, true)
+	})
 }
 
 // startFailure — обёртка для atomic.Value (чтобы разные error-типы не паниковали).
@@ -92,8 +114,8 @@ type startFailure struct{ err error }
 // activeCore — текущий запущенный экземпляр ядра.
 // Нужен для доступа из session.go, vk_auth.go и др. файлов.
 var (
-	activeCore     *Core
-	activeCoreMu   sync.RWMutex
+	activeCore   *Core
+	activeCoreMu sync.RWMutex
 )
 
 func setActiveCore(c *Core) {
@@ -133,7 +155,8 @@ func New(cfg Config) *Core {
 		allocateGate:      newAllocationGate(allocateGateInterval),
 	}
 	c.captchaMode.Store(normalizeCaptchaMode(cfg.CaptchaMode))
-	c.vkAuthMode.Store(normalizeVKAuthMode("vkcalls"))
+	c.vkAuthMode.Store(normalizeVKAuthMode(cfg.VkAuthMode))
+	c.vkAccessToken.Store(strings.TrimSpace(cfg.VkAccessToken))
 	return c
 }
 
@@ -229,8 +252,19 @@ func (c *Core) start() error {
 		return fmt.Errorf("derive wrap key: %w", err)
 	}
 
-	// Нормализация воркеров
-	n := normalizeWorkers(c.cfg.Workers)
+	// Нормализация воркеров. В режиме аккаунта VK группа = одна ссылка и
+	// квота VK ограничивает потоки на ссылку (по умолчанию 8, максимум 10).
+	n, groupSize := c.workerPlan()
+	requestedWorkers := c.cfg.Workers
+	if requestedWorkers <= 0 {
+		requestedWorkers = 24
+	}
+	perHash := workersPerGroup
+	if c.getVKAuthMode() == "account" {
+		perHash = clampAccountPerHash(c.cfg.AccountWorkersPerHash)
+	}
+	log.Printf("[ЯДРО] План воркеров: запрошено %d, ссылок %d, на ссылку %d → воркеров %d (групп %d по %d), режим VK: %s",
+		requestedWorkers, len(c.cfg.Hashes), perHash, n, (n+groupSize-1)/groupSize, groupSize, c.getVKAuthMode())
 
 	tp := &TurnParams{
 		Host:         c.cfg.TurnHost,
@@ -272,7 +306,7 @@ func (c *Core) start() error {
 		localPort = "9000"
 	}
 
-	numGroups := n / workersPerGroup
+	numGroups := (n + groupSize - 1) / groupSize
 
 	// Статистика
 	stats := NewStats()
@@ -350,7 +384,14 @@ func (c *Core) start() error {
 				prevWaitSpawn = chS
 			}
 
-			ids := make([]int, workersPerGroup)
+			thisGroupSize := groupSize
+			if rest := n - g*groupSize; rest < thisGroupSize {
+				thisGroupSize = rest
+			}
+			if thisGroupSize <= 0 {
+				continue
+			}
+			ids := make([]int, thisGroupSize)
 			for i := range ids {
 				ids[i] = workerIDCounter
 				workerIDCounter++
@@ -468,12 +509,32 @@ func normalizeCaptchaMode(mode string) string {
 	}
 }
 
+// workerPlan возвращает итоговое число воркеров и размер группы.
+// Обычные режимы — кратно 9 (workersPerGroup); режим аккаунта VK — по
+// ссылкам с учётом квоты VK на одну ссылку.
+func (c *Core) workerPlan() (total, groupSize int) {
+	requested := c.cfg.Workers
+	if requested <= 0 {
+		requested = 24
+	}
+	if c.getVKAuthMode() == "account" {
+		return accountWorkerPlan(requested, c.cfg.AccountWorkersPerHash, len(c.cfg.Hashes))
+	}
+	return normalizeWorkers(requested), workersPerGroup
+}
+
 func normalizeVKAuthMode(mode string) string {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case "legacy":
 		return "legacy"
-	default:
+	case "vkcalls":
 		return "vkcalls"
+	case "account":
+		return "account"
+	default:
+		// С декабря 2026 анонимные входы VK отключены, поэтому по умолчанию —
+		// вход через аккаунт.
+		return "account"
 	}
 }
 
@@ -519,7 +580,25 @@ func getVKAuthMode() string {
 	if ac := getActiveCore(); ac != nil {
 		return ac.getVKAuthMode()
 	}
-	return "vkcalls"
+	return "account"
+}
+
+// getVkAccessToken возвращает access_token аккаунта VK из активного ядра.
+func getVkAccessToken() string {
+	if ac := getActiveCore(); ac != nil {
+		if token, ok := ac.vkAccessToken.Load().(string); ok {
+			return strings.TrimSpace(token)
+		}
+	}
+	return ""
+}
+
+// getActiveDeviceID возвращает device_id активного ядра (для account device_id).
+func getActiveDeviceID() string {
+	if ac := getActiveCore(); ac != nil {
+		return ac.cfg.DeviceID
+	}
+	return "unknown"
 }
 
 // CaptchaResultChan — глобальный канал для совместимости с vk_auth.go.
