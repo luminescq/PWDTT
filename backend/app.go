@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"sync"
 
 	wails "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -14,6 +15,11 @@ type App struct {
 	ctx    context.Context
 	bridge *Bridge
 	store  *Store
+
+	// VK-аккаунт: состояние текущего входа в WebView.
+	vkLoginMu sync.Mutex
+	vkLogin   *vkLoginSession
+	vkNotice  string
 }
 
 // NewApp создаёт App. Вызывается из main() до wails.Run().
@@ -46,6 +52,7 @@ func (a *App) Startup(ctx context.Context) {
 
 // Shutdown вызывается Wails при закрытии приложения.
 func (a *App) Shutdown(ctx context.Context) {
+	a.cancelVkLogin()
 	if a.bridge != nil {
 		a.bridge.Disconnect()
 	}

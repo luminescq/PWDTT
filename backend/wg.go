@@ -44,6 +44,7 @@ type WG struct {
 	activeDevice        *device.Device
 	activeTun           tun.Device
 	activeExcludeRoutes []string
+	activeV6Default     bool   // Windows: защитный ::/0 через туннель
 	physGW              string // physical gateway saved during apply for restore on teardown
 
 	// macOS-specific: соединение с привилегированным helper-процессом
@@ -144,6 +145,41 @@ func parseWGConfig(conf string) (addr, mtu string, allowedIPs []string, wgConf s
 	return
 }
 
+// splitWGAddresses разбирает поле Address (может быть несколько адресов
+// через запятую: IPv4 и/или IPv6) в отдельные адреса.
+func splitWGAddresses(addr string) []string {
+	var out []string
+	for _, part := range strings.Split(addr, ",") {
+		if p := strings.TrimSpace(part); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// isIPv6CIDR сообщает, что адрес/префикс относится к IPv6.
+func isIPv6CIDR(s string) bool {
+	return strings.Contains(s, ":")
+}
+
+// planLinuxAllowedRoutes делит AllowedIPs на IPv4/IPv6 и решает, нужен ли
+// защитный маршрут «весь IPv6 в туннель» (его нет, если конфиг уже содержит
+// ::/0 — тогда IPv6 штатно маршрутизируется в туннель).
+func planLinuxAllowedRoutes(allowedIPs []string) (v4, v6 []string, needV6Default bool) {
+	hasV6Default := false
+	for _, cidr := range allowedIPs {
+		if isIPv6CIDR(cidr) {
+			v6 = append(v6, cidr)
+			if cidr == "::/0" {
+				hasV6Default = true
+			}
+			continue
+		}
+		v4 = append(v4, cidr)
+	}
+	return v4, v6, !hasV6Default
+}
+
 // ═══════════════════════════════════════════════════
 // LINUX — ip/wg команды через sudo
 // ═══════════════════════════════════════════════════
@@ -177,8 +213,13 @@ func (w *WG) applyLinux(conf string, turnIPs []string, logf wgLogFunc) error {
 		return fmt.Errorf("wg setconf: %w", err)
 	}
 	_ = runCmdLinux("ip", "addr", "flush", "dev", wgIface)
-	if err := runCmdLinux("ip", "addr", "add", addr, "dev", wgIface); err != nil {
-		return fmt.Errorf("ip addr add: %w", err)
+	for _, a := range splitWGAddresses(addr) {
+		if addErr := runCmdLinux("ip", "addr", "add", a, "dev", wgIface); addErr != nil {
+			if !isIPv6CIDR(a) {
+				return fmt.Errorf("ip addr add: %w", addErr)
+			}
+			log.Printf("[WG] IPv6-адрес %s не добавлен: %v", a, addErr)
+		}
 	}
 	if mtu != "" {
 		_ = runCmdLinux("ip", "link", "set", wgIface, "mtu", mtu)
@@ -206,10 +247,31 @@ func (w *WG) applyLinux(conf string, turnIPs []string, logf wgLogFunc) error {
 			}
 		}
 	}
-	for _, cidr := range allowedIPs {
+	v4Allowed, v6Allowed, needV6Default := planLinuxAllowedRoutes(allowedIPs)
+	for _, cidr := range v4Allowed {
 		if runCmdLinux("ip", "route", "add", cidr, "dev", wgIface) == nil {
 			routes = append(routes, "dev:"+cidr)
 		}
+	}
+	// IPv6: всё, что не уйдёт в туннель, не должно утекать через физический
+	// интерфейс. Явные IPv6-префиксы из конфига ведём в туннель, а если
+	// сервер не дал ::/0 — добавляем защитный ::/0 в туннель с низкой
+	// метрикой: не-VPN IPv6 просто дропнется внутри WireGuard, но наружу
+	// напрямую не уйдёт.
+	for _, cidr := range v6Allowed {
+		if runCmdLinux("ip", "-6", "route", "add", cidr, "dev", wgIface) == nil {
+			routes = append(routes, "v6dev:"+cidr)
+		}
+	}
+	if needV6Default {
+		if v6Err := runCmdLinux("ip", "-6", "route", "add", "::/0", "dev", wgIface, "metric", "1"); v6Err == nil {
+			routes = append(routes, "v6default")
+			logf(fmt.Sprintf("IPv6: защита от утечек включена (весь IPv6 — в туннель, адресов V6: %d)", len(v6Allowed)))
+		} else {
+			logf(fmt.Sprintf("IPv6: ВНИМАНИЕ, не удалось включить защиту от утечек: %v", v6Err))
+		}
+	} else {
+		logf(fmt.Sprintf("IPv6: маршруты из конфига (%d), утечек нет", len(v6Allowed)))
 	}
 
 	w.activeRoutesMu.Lock()
@@ -225,9 +287,14 @@ func (w *WG) teardownLinux() {
 	w.activeRoutesMu.Unlock()
 
 	for _, entry := range routes {
-		if strings.HasPrefix(entry, "dev:") {
+		switch {
+		case strings.HasPrefix(entry, "dev:"):
 			_ = runCmdLinux("ip", "route", "del", strings.TrimPrefix(entry, "dev:"), "dev", wgIface)
-		} else {
+		case strings.HasPrefix(entry, "v6dev:"):
+			_ = runCmdLinux("ip", "-6", "route", "del", strings.TrimPrefix(entry, "v6dev:"), "dev", wgIface)
+		case entry == "v6default":
+			_ = runCmdLinux("ip", "-6", "route", "del", "::/0", "dev", wgIface, "metric", "1")
+		default:
 			_ = runCmdLinux("ip", "route", "del", entry)
 		}
 	}
@@ -300,6 +367,18 @@ func (w *WG) applyWindows(conf string, turnIPs []string, logf wgLogFunc) error {
 	if addr == "" {
 		return fmt.Errorf("Address not found in wg config")
 	}
+	var addr4 string
+	var v6addrs []string
+	for _, a := range splitWGAddresses(addr) {
+		if isIPv6CIDR(a) {
+			v6addrs = append(v6addrs, a)
+		} else if addr4 == "" {
+			addr4 = a
+		}
+	}
+	if addr4 == "" {
+		return fmt.Errorf("IPv4 Address not found in wg config")
+	}
 
 	mtu := 1300
 	if mtuStr != "" {
@@ -335,8 +414,8 @@ func (w *WG) applyWindows(conf string, turnIPs []string, logf wgLogFunc) error {
 
 	// Set IP address on the interface
 	if err := runCmdWindows("netsh", "interface", "ip", "set", "address",
-		"name="+wgIface, "source=static", addr, "none"); err != nil {
-		host, mask, _ := parseCIDR(addr)
+		"name="+wgIface, "source=static", addr4, "none"); err != nil {
+		host, mask, _ := parseCIDR(addr4)
 		if host != "" {
 			_ = runCmdWindows("netsh", "interface", "ip", "set", "address",
 				"name="+wgIface, "source=static", host, mask)
@@ -383,6 +462,24 @@ func (w *WG) applyWindows(conf string, turnIPs []string, logf wgLogFunc) error {
 	}
 	w.activeRoutes = tunnelRoutes
 
+	// IPv6: адреса из конфига + весь IPv6 в туннель с метрикой 1. Если сервер
+	// IPv6 не поддерживает, пакеты просто дропнутся внутри WireGuard и не
+	// утекут напрямую через физический интерфейс.
+	for _, a := range v6addrs {
+		host := strings.SplitN(a, "/", 2)[0]
+		if err := runCmdWindows("netsh", "interface", "ipv6", "add", "address",
+			"name="+wgIface, "address="+host); err != nil {
+			logf(fmt.Sprintf("netsh add ipv6 address %s failed: %v", host, err))
+		}
+	}
+	if err := runCmdWindows("netsh", "interface", "ipv6", "add", "route",
+		"prefix=::/0", "interface="+wgIface, "metric=1"); err != nil {
+		logf(fmt.Sprintf("IPv6: ВНИМАНИЕ, не удалось включить защиту от утечек: %v", err))
+	} else {
+		w.activeV6Default = true
+		logf(fmt.Sprintf("IPv6: защита от утечек включена (IPv6-адресов: %d)", len(v6addrs)))
+	}
+
 	logf(fmt.Sprintf("Туннель %s поднят, AllowedIPs: %v", wgIface, tunnelRoutes))
 	return nil
 }
@@ -412,6 +509,13 @@ func (w *WG) teardownWindowsLocked() {
 		}
 	}
 	w.activeExcludeRoutes = nil
+
+	// IPv6: убрать защитный маршрут до закрытия TUN
+	if w.activeV6Default {
+		_ = runCmdWindows("netsh", "interface", "ipv6", "delete", "route",
+			"prefix=::/0", "interface="+wgIface)
+		w.activeV6Default = false
+	}
 
 	// Delete tunnel routes explicitly to prevent Windows routing table corruption
 	for _, cidr := range w.activeRoutes {
