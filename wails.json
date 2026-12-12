@@ -8,5 +8,11 @@
   "frontend:dev:serverUrl": "http://localhost:5173",
   "author": {
     "name": "PWDTT"
+  },
+  "info": {
+    "productName": "PWDTT",
+    "productVersion": "1.7.0",
+    "companyName": "PWDTT",
+    "copyright": "Copyright © 2026 PWDTT"
   }
 }
