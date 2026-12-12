@@ -10,6 +10,12 @@ export namespace backend {
 	    obfsMode?: string;
 	    fingerprint?: string;
 	    turnTcp?: boolean;
+	    vkAuthMode?: string;
+	    accountWorkersPerHash?: number;
+	    inboundMode?: string;
+	    socksListen?: string;
+	    socksUser?: string;
+	    socksPass?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ConnectParams(source);
@@ -26,6 +32,12 @@ export namespace backend {
 	        this.obfsMode = source["obfsMode"];
 	        this.fingerprint = source["fingerprint"];
 	        this.turnTcp = source["turnTcp"];
+	        this.vkAuthMode = source["vkAuthMode"];
+	        this.accountWorkersPerHash = source["accountWorkersPerHash"];
+	        this.inboundMode = source["inboundMode"];
+	        this.socksListen = source["socksListen"];
+	        this.socksUser = source["socksUser"];
+	        this.socksPass = source["socksPass"];
 	    }
 	}
 	export class LogEntry {
@@ -56,6 +68,7 @@ export namespace backend {
 	    port: string;
 	    device_id: string;
 	    turn_tcp: boolean;
+	    account_workers_per_hash?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new ProfileData(source);
@@ -72,6 +85,25 @@ export namespace backend {
 	        this.port = source["port"];
 	        this.device_id = source["device_id"];
 	        this.turn_tcp = source["turn_tcp"];
+	        this.account_workers_per_hash = source["account_workers_per_hash"];
+	    }
+	}
+	export class VkAccountStatus {
+	    authorized: boolean;
+	    userId?: number;
+	    name?: string;
+	    mode: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new VkAccountStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.authorized = source["authorized"];
+	        this.userId = source["userId"];
+	        this.name = source["name"];
+	        this.mode = source["mode"];
 	    }
 	}
 	export class UpdateInfo {

@@ -22,7 +22,7 @@ describe('settingsStore', () => {
   });
 
   it('save → get: roundtrip', () => {
-    const custom = { autoStart: false, obfsMode: 'video' as const, obfsAccepted: true, turnTcp: false };
+    const custom = { autoStart: false, obfsMode: 'video' as const, obfsAccepted: true, turnTcp: false, vkAuthMode: 'account' as const, accountWorkersPerHash: 8, inboundMode: 'wg' as const, socksListen: '127.0.0.1:1080', socksUser: '', socksPass: '' };
     settingsStore.save(custom);
     
     // Перезагружаем "приложение" — должны восстановиться кастомные настройки
@@ -41,8 +41,8 @@ describe('settingsStore', () => {
   });
 
   it('должен сбрасывать obfsMode на audio, если obfsAccepted === false', () => {
-    settingsStore.save({ autoStart: false, obfsMode: 'audio', obfsAccepted: false, turnTcp: false });
-    settingsStore.save({ autoStart: true, obfsMode: 'video', obfsAccepted: true, turnTcp: false });
+    settingsStore.save({ autoStart: false, obfsMode: 'audio', obfsAccepted: false, turnTcp: false, vkAuthMode: 'account', accountWorkersPerHash: 8, inboundMode: 'wg' as const, socksListen: '127.0.0.1:1080', socksUser: '', socksPass: '' });
+    settingsStore.save({ autoStart: true, obfsMode: 'video', obfsAccepted: true, turnTcp: false, vkAuthMode: 'account', accountWorkersPerHash: 8, inboundMode: 'wg' as const, socksListen: '127.0.0.1:1080', socksUser: '', socksPass: '' });
 
     const settings = settingsStore.get();
     expect(settings.autoStart).toBe(true);
@@ -64,8 +64,8 @@ describe('settingsStore', () => {
   });
 
   it('save: перезаписывает предыдущие', () => {
-    settingsStore.save({ autoStart: false, obfsMode: 'audio', obfsAccepted: false, turnTcp: false });
-    settingsStore.save({ autoStart: true, obfsMode: 'video', obfsAccepted: true, turnTcp: false });
+    settingsStore.save({ autoStart: false, obfsMode: 'audio', obfsAccepted: false, turnTcp: false, vkAuthMode: 'account', accountWorkersPerHash: 8, inboundMode: 'wg' as const, socksListen: '127.0.0.1:1080', socksUser: '', socksPass: '' });
+    settingsStore.save({ autoStart: true, obfsMode: 'video', obfsAccepted: true, turnTcp: false, vkAuthMode: 'account', accountWorkersPerHash: 8, inboundMode: 'wg' as const, socksListen: '127.0.0.1:1080', socksUser: '', socksPass: '' });
 
     const settings = settingsStore.get();
     expect(settings.autoStart).toBe(true);

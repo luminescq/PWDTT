@@ -8,13 +8,31 @@ export interface Server {
   icon?: string;
   hashes?: [string, string, string, string];
   power?: number;
+  /** Потоков на одну ссылку в режиме аккаунта ВК (1..10, по умолчанию 4). */
+  accountWorkersPerHash?: number;
 }
+
+export type VkAuthMode = 'account' | 'vkcalls' | 'legacy';
+export type InboundMode = 'wg' | 'socks';
 
 export interface AppSettings {
   autoStart: boolean;
   obfsMode: 'audio' | 'video';
   obfsAccepted: boolean;
   turnTcp: boolean;
+  vkAuthMode: VkAuthMode;
+  accountWorkersPerHash: number;
+  inboundMode: InboundMode;
+  socksListen: string;
+  socksUser: string;
+  socksPass: string;
+}
+
+export interface VkAccountStatus {
+  authorized: boolean;
+  userId?: number;
+  name?: string;
+  mode: VkAuthMode;
 }
 
 export type TunnelState = 'idle' | 'connecting' | 'connected' | 'disconnecting';
@@ -24,4 +42,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   obfsMode: 'audio',
   obfsAccepted: false,
   turnTcp: false,
+  vkAuthMode: 'account',
+  accountWorkersPerHash: 4,
+  inboundMode: 'wg',
+  socksListen: '127.0.0.1:1080',
+  socksUser: '',
+  socksPass: '',
 };

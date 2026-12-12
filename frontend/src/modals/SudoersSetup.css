@@ -1,0 +1,17 @@
+.sudo-overlay { position: fixed; inset: 0; background: var(--overlay-bg); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 12px; z-index: 200; animation: overlay-in 0.3s ease-out; }
+.sudo-modal { background: var(--surface); border-radius: 14px; padding: 20px; width: 420px; max-width: 95vw; max-height: calc(100vh - 24px); overflow-y: auto; box-shadow: var(--shadow); border: 1px solid var(--border); animation: modal-in 0.3s ease-out; }
+.sudo-header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; color: var(--text); }
+.sudo-title { font-size: 16px; font-weight: 600; flex: 1; }
+.sudo-close { background: none; border: none; cursor: pointer; color: var(--text); padding: 0; line-height: 1; }
+.sudo-text { font-size: 13px; line-height: 1.5; color: var(--text-2); margin-bottom: 10px; }
+.sudo-text code { background: var(--seg-bg); border-radius: 4px; padding: 1px 5px; font-size: 12px; }
+.sudo-text--muted { font-size: 12px; color: var(--text-3); }
+.sudo-error { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; line-height: 1.4; color: #ef4444; background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.25); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; word-break: break-word; }
+.sudo-actions { display: flex; gap: 8px; margin-top: 14px; }
+.sudo-btn { flex: 1; padding: 9px 10px; border-radius: 8px; font-size: 13px; font-family: 'Geist', sans-serif; font-weight: 600; cursor: pointer; transition: all 0.15s; }
+.sudo-btn:disabled { opacity: 0.6; cursor: default; }
+.sudo-btn--cancel { background: var(--seg-bg); color: var(--text-3); border: 1px solid var(--border); }
+.sudo-btn--cancel:hover:not(:disabled) { border-color: var(--text-3); }
+.sudo-btn--primary { background: var(--accent); color: var(--accent-fg); border: 1px solid var(--accent); }
+.sudo-btn--primary:hover:not(:disabled) { opacity: 0.9; }
+.sudo-hint { margin-top: 10px; font-size: 11px; color: var(--text-4); text-align: center; }

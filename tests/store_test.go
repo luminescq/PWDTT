@@ -403,3 +403,79 @@ var (
 	_ = backend.ProfileData{}
 	_ = backend.AppSettings{}
 )
+
+// ═══════════════════════════════════════════════════
+// VK AUTH MODE / VK TOKEN
+// ═══════════════════════════════════════════════════
+
+func TestLoadSettings_VkAuthModeDefaultsToAccount(t *testing.T) {
+	s := newTestStore(t)
+	if got := s.LoadSettings().VkAuthMode; got != "account" {
+		t.Errorf("VkAuthMode = %q, want account (анонимный вход VK отключён)", got)
+	}
+}
+
+func TestLoadSettings_VkAuthModeMigration(t *testing.T) {
+	s := newTestStore(t)
+	// Старый config.json без поля vkAuthMode.
+	if err := os.WriteFile(filepath.Join(pwdttDir(t), "config.json"), []byte(`{"autoStart":false,"obfsMode":"audio"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.LoadSettings().VkAuthMode; got != "account" {
+		t.Errorf("VkAuthMode = %q, want account после миграции", got)
+	}
+}
+
+func TestVkToken_Roundtrip(t *testing.T) {
+	s := newTestStore(t)
+
+	if tok := s.LoadVkToken(); tok.AccessToken != "" {
+		t.Fatalf("ожидался пустой токен, got %q", tok.AccessToken)
+	}
+
+	saved := backend.VkToken{AccessToken: "vk1.a.secret", UserID: 42, Name: "Иван", SavedAt: 1234567890}
+	if err := s.SaveVkToken(saved); err != nil {
+		t.Fatalf("SaveVkToken: %v", err)
+	}
+
+	got := s.LoadVkToken()
+	if got.AccessToken != saved.AccessToken || got.UserID != saved.UserID || got.Name != saved.Name {
+		t.Errorf("LoadVkToken = %+v, want %+v", got, saved)
+	}
+
+	// Файл с токеном должен быть доступен только владельцу (на Unix).
+	if info, err := os.Stat(filepath.Join(pwdttDir(t), "vk_token.json")); err == nil {
+		if perm := info.Mode().Perm(); perm != 0o600 {
+			t.Errorf("права vk_token.json = %o, want 600", perm)
+		}
+	}
+
+	if err := s.DeleteVkToken(); err != nil {
+		t.Fatalf("DeleteVkToken: %v", err)
+	}
+	if tok := s.LoadVkToken(); tok.AccessToken != "" {
+		t.Errorf("после удаления остался токен %q", tok.AccessToken)
+	}
+	// Повторное удаление не должно быть ошибкой.
+	if err := s.DeleteVkToken(); err != nil {
+		t.Errorf("повторный DeleteVkToken: %v", err)
+	}
+}
+
+func TestVkToken_RejectsEmpty(t *testing.T) {
+	s := newTestStore(t)
+	if err := s.SaveVkToken(backend.VkToken{}); err == nil {
+		t.Error("ожидалась ошибка при сохранении пустого токена")
+	}
+}
+
+func TestVkToken_InvalidJSON(t *testing.T) {
+	s := newTestStore(t)
+	path := filepath.Join(pwdttDir(t), "vk_token.json")
+	if err := os.WriteFile(path, []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if tok := s.LoadVkToken(); tok.AccessToken != "" {
+		t.Errorf("битый JSON должен давать пустой токен, got %q", tok.AccessToken)
+	}
+}

@@ -44,7 +44,14 @@ func NewStore() *Store {
 // Если файла нет — возвращает дефолтные настройки.
 // Если obfsAccepted = false — obfsMode принудительно 'audio'.
 func (s *Store) LoadSettings() AppSettings {
-	defaults := AppSettings{AutoStart: true, ObfsMode: "audio", ObfsAccepted: false}
+	defaults := AppSettings{
+		AutoStart:    true,
+		ObfsMode:     "audio",
+		ObfsAccepted: false,
+		VkAuthMode:   "account",
+		InboundMode:  inboundModeWG,
+		SocksListen:  defaultSocksListen,
+	}
 	data, err := os.ReadFile(filepath.Join(s.baseDir, "config.json"))
 	if err != nil {
 		return defaults
@@ -55,6 +62,17 @@ func (s *Store) LoadSettings() AppSettings {
 	}
 	if !settings.ObfsAccepted {
 		settings.ObfsMode = "audio"
+	}
+	if settings.VkAuthMode == "" {
+		// Миграция старых конфигов: анонимный вход VK отключён с декабря 2026,
+		// поэтому по умолчанию — вход через аккаунт.
+		settings.VkAuthMode = "account"
+	}
+	if settings.InboundMode == "" {
+		settings.InboundMode = inboundModeWG
+	}
+	if settings.SocksListen == "" {
+		settings.SocksListen = defaultSocksListen
 	}
 	return settings
 }
@@ -169,6 +187,73 @@ func (s *Store) CreateLogFile(peerIP string) (*os.File, error) {
 }
 
 // ═══════════════════════════════════════════════════
+// VK ACCOUNT TOKEN — access_token аккаунта ВК
+// ═══════════════════════════════════════════════════
+
+// vkTokenPath возвращает путь к файлу токена аккаунта ВК.
+func (s *Store) vkTokenPath() string {
+	return filepath.Join(s.baseDir, "vk_token.json")
+}
+
+// LoadVkToken читает сохранённый токен аккаунта ВК.
+// Отсутствие файла — это не ошибка: значит, вход не выполнен.
+func (s *Store) LoadVkToken() VkToken {
+	data, err := os.ReadFile(s.vkTokenPath())
+	if err != nil {
+		return VkToken{}
+	}
+	var tok VkToken
+	if err := json.Unmarshal(data, &tok); err != nil {
+		return VkToken{}
+	}
+	tok.AccessToken = strings.TrimSpace(tok.AccessToken)
+	return tok
+}
+
+// SaveVkToken атомарно сохраняет токен с правами 0600 (файл содержит секрет).
+func (s *Store) SaveVkToken(tok VkToken) error {
+	tok.AccessToken = strings.TrimSpace(tok.AccessToken)
+	if tok.AccessToken == "" {
+		return fmt.Errorf("empty VK access token")
+	}
+	data, err := json.MarshalIndent(tok, "", "  ")
+	if err != nil {
+		return err
+	}
+	path := s.vkTokenPath()
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	// На случай, если файл остался с прошлых версий с более широкими правами.
+	_ = os.Chmod(path, 0o600)
+	return nil
+}
+
+// DeleteVkToken удаляет сохранённый токен аккаунта ВК.
+func (s *Store) DeleteVkToken() error {
+	err := os.Remove(s.vkTokenPath())
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+// ═══════════════════════════════════════════════════
 // LOG FILE — запись полных логов в файл
 // ═══════════════════════════════════════════════════
 
@@ -253,7 +338,10 @@ func atomicWrite(path string, data []byte) error {
 // NewTestStore создаёт Store с временной директорией (для тестов).
 // Подменяет HOME и, на Windows, AppData — os.UserConfigDir() читает именно их,
 // иначе тесты пишут в реальный конфиг пользователя.
-func NewTestStore(t interface{ TempDir() string; Setenv(string, string) }) *Store {
+func NewTestStore(t interface {
+	TempDir() string
+	Setenv(string, string)
+}) *Store {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("AppData", filepath.Join(dir, "AppData", "Roaming"))

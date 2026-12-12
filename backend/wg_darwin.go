@@ -69,10 +69,14 @@ func (w *WG) applyDarwin(confText string, turnIPs []string, logf wgLogFunc) erro
 		excludes = append(excludes, dns+"/32")
 	}
 
-	// Туннельные маршруты: полный дефолт заменяем на split-default,
-	// чтобы не трогать физический default route
+	// Туннельные маршруты: полный IPv4-дефолт заменяем на split-default,
+	// чтобы не трогать физический default route. IPv6 обрабатывается в
+	// helper'е: весь IPv6 уходит в utun (защита от утечек).
 	var tunnels []string
 	for _, cidr := range allowedIPs {
+		if isIPv6CIDR(cidr) {
+			continue
+		}
 		if cidr == "0.0.0.0/0" {
 			tunnels = append(tunnels, "0.0.0.0/1", "128.0.0.0/1")
 		} else {
@@ -391,9 +395,28 @@ func RunWGHelperDarwin(args []string) {
 	}
 	send(wgHelperMsg{Log: fmt.Sprintf("Создан интерфейс %s (mtu=%d)", name, *mtu)}, -1)
 
-	host := strings.SplitN(*addr, "/", 2)[0]
-	if err := runCmdDarwin("ifconfig", name, "inet", *addr, host, "alias"); err != nil {
+	var addr4 string
+	var addr6 []string
+	for _, a := range splitCSV(*addr) {
+		if isIPv6CIDR(a) {
+			addr6 = append(addr6, a)
+		} else if addr4 == "" {
+			addr4 = a
+		}
+	}
+	if addr4 == "" {
+		fail("IPv4-адрес не найден в -addr")
+	}
+	host := strings.SplitN(addr4, "/", 2)[0]
+	if err := runCmdDarwin("ifconfig", name, "inet", addr4, host, "alias"); err != nil {
 		fail("ifconfig: %v", err)
+	}
+	for _, a := range addr6 {
+		// Best-effort: если utun не принимает IPv6-адрес, туннель всё равно
+		// безопасен — IPv6 просто не будет работать, но и не утечёт.
+		if err := runCmdDarwin("ifconfig", name, "inet6", a, "alias"); err != nil {
+			send(wgHelperMsg{Log: fmt.Sprintf("ifconfig inet6 %s: %v", a, err)}, -1)
+		}
 	}
 	_ = runCmdDarwin("ifconfig", name, "up")
 	send(wgHelperMsg{Log: fmt.Sprintf("IP установлен: %s", *addr)}, -1)
@@ -423,6 +446,20 @@ func RunWGHelperDarwin(args []string) {
 			send(wgHelperMsg{Log: fmt.Sprintf("tunnel route %s: %v", cidr, err)}, -1)
 		}
 	}
+
+	// IPv6: весь трафик заворачиваем в utun (split-default, чтобы не
+	// перетирать физический default route). Если сервер IPv6 не умеет —
+	// пакеты дропнутся в WireGuard и не утекут напрямую. Маршруты
+	// -interface исчезают вместе с utun при закрытии.
+	v6Routed := 0
+	for _, cidr := range []string{"::/1", "8000::/1"} {
+		if err := runCmdDarwin("route", "-q", "-n", "add", "-inet6", "-net", cidr, "-interface", name); err != nil {
+			send(wgHelperMsg{Log: fmt.Sprintf("IPv6 route %s: %v (возможна утечка IPv6)", cidr, err)}, -1)
+		} else {
+			v6Routed++
+		}
+	}
+	send(wgHelperMsg{Log: fmt.Sprintf("IPv6: маршрутов в туннель %d/2", v6Routed)}, -1)
 
 	// Передаём fd интерфейса приложению
 	send(wgHelperMsg{Name: name}, int(dev.File().Fd()))

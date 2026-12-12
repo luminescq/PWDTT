@@ -19,7 +19,14 @@ var assets embed.FS
 //go:embed assets/icons/icon.png
 var appIcon []byte
 
+//go:embed assets/install-sudoers.sh
+var sudoersInstaller []byte
+
 func main() {
+	// Скрипт установки прав вшит в бинарник: предлагаем его через pkexec,
+	// если в TUN-режиме sudo просит пароль.
+	backend.SetSudoersScript(sudoersInstaller)
+
 	app := backend.NewApp()
 
 	err := wails.Run(&options.App{
